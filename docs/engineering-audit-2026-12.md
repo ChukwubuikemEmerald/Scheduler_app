@@ -16,8 +16,10 @@ The main blockers are not basic code organisation. They are the security boundar
 2. **Regression test:** added a SQLite FFI test that verifies local detachment and the order/content of the queued sync operations.
 3. **Configurable API URL:** the sync processor now reads `API_BASE_URL` from a Dart compile-time environment value instead of requiring a source-code edit for each device/runtime.
 4. **Flutter CI:** added a GitHub Actions workflow to run `flutter analyze` and `flutter test` on pushes and pull requests targeting `main`.
+5. **Backend dependencies:** added a `requirements.txt` covering FastAPI, Uvicorn, SQLAlchemy, Pydantic Settings, PyJWT, pwdlib with Argon2 support, SlowAPI, and the Psycopg 3 PostgreSQL driver.
+6. **Backend CI:** added a GitHub Actions workflow to install dependencies, compile Python sources, and verify that the FastAPI app imports with CI-only environment settings. This is a syntax/import check, not a substitute for API tests.
 
-These changes have been committed. The new CI workflow has not yet been independently confirmed green.
+These changes have been committed. GitHub did not return check statuses for the inspected latest commits at review time, so neither workflow is being reported as green.
 
 ## Flutter client
 
@@ -81,8 +83,8 @@ Recommended next tests:
 | Critical before public deployment | Course CRUD routes and `POST /api/sync` do not require authentication. A sync UUID is an identifier, not proof of ownership. | Require authentication on all user data routes. Add an owner/user relationship to synced records and scope every read, update, and delete by the authenticated owner. |
 | Critical before public deployment | The sync schema does not demonstrate per-user or per-device ownership. | Design ownership, device registration, revocation, and data isolation before enabling multiple users. |
 | High | Refresh-token rotation selects a token and revokes it in separate logical steps without an explicit row lock. Concurrent refresh requests may both observe an active token. | Make token consumption atomic (for example, row-lock the token inside the transaction) and create the replacement token in the same transaction. |
-| High | The backend repository has no dependency manifest at the reviewed root path. | Add a pinned or bounded dependency manifest, document the required PostgreSQL driver, and provide reproducible setup instructions. |
-| High | No backend automated tests were found at the reviewed test paths. | Add isolated tests for auth, course CRUD, sync validation, idempotency, FK conflicts, and concurrent refresh. |
+| High | The backend initially had no dependency manifest. | Added a bounded `requirements.txt` including the Psycopg 3 driver and updated setup instructions. Pin and lock exact versions when the deployment environment is selected. |
+| High | No backend automated tests were found at the reviewed test paths. The new CI currently checks compilation and application import only. | Add isolated tests for auth, course CRUD, sync validation, idempotency, FK conflicts, and concurrent refresh. |
 | Medium | Registration maps any database integrity error to “username already exists”, even if the email constraint caused the failure. | Inspect the violated constraint and return an accurate, non-sensitive conflict response. |
 | Medium | PATCH permits explicit null values for fields that are non-null in the database; the resulting integrity error is reported as a duplicate-code conflict. | Reject null for non-nullable fields and separate validation, uniqueness, and other integrity failures. |
 | Medium | Login is rate-limited, but registration and refresh do not show equivalent abuse controls. | Add appropriate endpoint-specific throttling and monitoring. |
