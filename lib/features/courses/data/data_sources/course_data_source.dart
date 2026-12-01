@@ -155,8 +155,49 @@ class CourseDataSource {
 
       final courseSyncId = existing.first['sync_id'] as String;
 
-      // Queue the remote deletion before deleting the local record.
-      // Both changes commit or roll back together.
+      // Deleting a course sets schedules.courseId to NULL locally. Queue
+      // matching schedule upserts first so the server detaches those
+      // schedules before it processes the course deletion.
+      final linkedSchedules = await txn.query(
+        'schedules',
+        columns: [
+          'sync_id',
+          'title',
+          'description',
+          'dayOfWeek',
+          'startTime',
+          'endTime',
+          'location',
+          'type',
+        ],
+        where: 'courseId = ?',
+        whereArgs: [id],
+      );
+
+      for (final schedule in linkedSchedules) {
+        final scheduleSyncId = schedule['sync_id'] as String;
+
+        await outbox.enqueue(
+          executor: txn,
+          entityType: SyncEntityType.schedule,
+          syncId: scheduleSyncId,
+          operation: SyncOperation.upsert,
+          payload: {
+            'sync_id': scheduleSyncId,
+            'course_sync_id': null,
+            'title': schedule['title'],
+            'description': schedule['description'],
+            'day_of_week': schedule['dayOfWeek'],
+            'start_time': schedule['startTime'],
+            'end_time': schedule['endTime'],
+            'location': schedule['location'],
+            'type': schedule['type'],
+          },
+        );
+      }
+
+      // Queue the course deletion after dependent schedules have been
+      // detached. Both outbox changes and the local delete are atomic.
       await outbox.enqueue(
         executor: txn,
         entityType: SyncEntityType.course,
