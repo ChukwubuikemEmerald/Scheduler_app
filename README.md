@@ -28,8 +28,15 @@ Requirements: Flutter SDK compatible with the Dart SDK constraint in `pubspec.ya
 flutter pub get
 flutter analyze
 flutter test
-flutter run
 ```
+
+For Android Emulator, use the host machine's emulator bridge address when running the backend locally:
+
+```bash
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+```
+
+For a physical device, use the development machine's reachable LAN address instead (and bind the API server to `0.0.0.0`). The default remains `http://127.0.0.1:8000` for local runtimes where loopback reaches the API.
 
 ## Repository map
 
@@ -52,6 +59,12 @@ This project is used to practise maintainable mobile development: feature separa
 ## Related repository
 
 The companion API is maintained in [scheduler-backend](https://github.com/ChukwubuikemEmerald/scheduler-backend).
+
+## Engineering review
+
+The current source review and prioritised remediation plan are documented in [docs/engineering-audit-2026-12.md](docs/engineering-audit-2026-12.md). GitHub Actions runs Flutter analysis and tests for pushes and pull requests targeting `main`.
+
+The current sync implementation is a local-first, push-oriented foundation; bidirectional multi-device synchronisation and production security controls remain future work.
 
 ## Development notes
 
