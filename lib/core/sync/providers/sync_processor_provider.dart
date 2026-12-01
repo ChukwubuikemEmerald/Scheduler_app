@@ -7,9 +7,14 @@ final syncProcessorProvider = FutureProvider<SyncProcessor>((ref) async {
   final databaseHelper = ref.watch(databaseHelperProvider);
   final database = await databaseHelper.database;
 
+  const apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://127.0.0.1:8000',
+  );
+
   final processor = SyncProcessor(
     database: database,
-    baseUrl: 'http://127.0.0.1:8000',
+    baseUrl: apiBaseUrl,
   );
 
   ref.onDispose(processor.close);
