@@ -245,7 +245,7 @@ CREATE TABLE schedules (
   ''');
 
           for (final row in oldSchedules) {
-            final start = DateTime.fromMillisecondsSinceEpoch(
+            var segmentStart = DateTime.fromMillisecondsSinceEpoch(
               row['startTime'] as int,
             );
 
@@ -253,30 +253,40 @@ CREATE TABLE schedules (
               row['endTime'] as int,
             );
 
-            // Overnight schedules cannot be represented
-            // by the new recurring timetable model.
-            if (start.year != end.year ||
-                start.month != end.month ||
-                start.day != end.day) {
-              throw StateError(
-                'Cannot migrate an overnight schedule: ${row['title']}',
+            var isFirstSegment = true;
+
+            while (segmentStart.isBefore(end)) {
+              final nextMidnight = DateTime(
+                segmentStart.year,
+                segmentStart.month,
+                segmentStart.day + 1,
               );
+              final segmentEnd = end.isBefore(nextMidnight)
+                  ? end
+                  : nextMidnight;
+              final startMinutes = segmentStart.hour * 60 + segmentStart.minute;
+              final endMinutes = segmentEnd.isAtSameMomentAs(nextMidnight)
+                  ? 1440
+                  : segmentEnd.hour * 60 + segmentEnd.minute;
+              final schedule = <String, Object?>{
+                'courseId': row['courseId'],
+                'title': row['title'],
+                'description': row['description'],
+                'dayOfWeek': segmentStart.weekday,
+                'startTime': startMinutes,
+                'endTime': endMinutes,
+                'location': row['location'],
+                'type': row['type'],
+              };
+
+              if (isFirstSegment) {
+                schedule['id'] = row['id'];
+                isFirstSegment = false;
+              }
+
+              await db.insert('schedules', schedule);
+              segmentStart = segmentEnd;
             }
-
-            final startMinutes = start.hour * 60 + start.minute;
-            final endMinutes = end.hour * 60 + end.minute;
-
-            await db.insert('schedules', {
-              'id': row['id'],
-              'courseId': row['courseId'],
-              'title': row['title'],
-              'description': row['description'],
-              'dayOfWeek': start.weekday,
-              'startTime': startMinutes,
-              'endTime': endMinutes,
-              'location': row['location'],
-              'type': row['type'],
-            });
           }
 
           await db.execute('DROP TABLE schedules_old');
@@ -359,7 +369,7 @@ CREATE TABLE schedules (
           await _createSyncOutbox(db);
         }
 
-        //version 10 MIGRATION  
+        //version 10 MIGRATION
         if (oldVersion < 10) {
           await db.execute('''
     CREATE TABLE IF NOT EXISTS sync_metadata (
