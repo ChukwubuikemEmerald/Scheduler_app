@@ -30,13 +30,38 @@ flutter analyze
 flutter test
 ```
 
-For Android Emulator, use the host machine's emulator bridge address when running the backend locally:
+The sync API endpoint is configured at build time with the required `API_ENV`
+and `API_BASE_URL` defines. There is no localhost default: omitting either
+setting produces a configuration error when sync is initialized. Use these
+development URLs for the relevant target:
 
 ```bash
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+# Android emulator (host machine's API server)
+flutter run --dart-define=API_ENV=development --dart-define=API_BASE_URL=http://10.0.2.2:8000
+
+# iOS simulator (host machine's API server)
+flutter run --dart-define=API_ENV=development --dart-define=API_BASE_URL=http://127.0.0.1:8000
+
+# Physical device: replace with the development machine's reachable LAN IP.
+# Bind the API server to 0.0.0.0 and allow the port through its firewall.
+flutter run --dart-define=API_ENV=development --dart-define=API_BASE_URL=http://192.168.1.25:8000
 ```
 
-For a physical device, use the development machine's reachable LAN address instead (and bind the API server to `0.0.0.0`). The default remains `http://127.0.0.1:8000` for local runtimes where loopback reaches the API.
+Development HTTP is accepted only for loopback and private/local network hosts.
+Use HTTPS for any non-local development server.
+
+Production requires an explicitly supplied HTTPS URL and rejects loopback
+hosts. Replace the example below with the deployment's actual API origin; no
+production URL is assumed by this project:
+
+```bash
+flutter build appbundle \
+  --dart-define=API_ENV=production \
+  --dart-define=API_BASE_URL=https://api.example.com
+```
+
+Pass the same defines to other build targets, such as `flutter build ipa` or
+`flutter build web`.
 
 ## Repository map
 
