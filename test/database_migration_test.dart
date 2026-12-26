@@ -50,13 +50,408 @@ void main() {
     expect(courses.first['name'], 'Introduction to Computing');
 
     //Verifing version 2 constraints
-    expect(
-      () => migratedDatabase.insert('courses', {
+    await expectLater(
+      migratedDatabase.insert('courses', {
         'code': 'CSC101',
         'name': 'Another CSC101',
       }),
       throwsA(isA<DatabaseException>()),
     );
+  });
+
+  test('creates the complete initial schema with its constraints', () async {
+    const databaseName = 'fresh_schema_test.db';
+    await databaseFactory.deleteDatabase(databaseName);
+    final helper = DatabaseHelper(databaseName: databaseName);
+    final db = await helper.database;
+
+    expect(await db.getVersion(), 10);
+    final tables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table'",
+    );
+    expect(
+      tables.map((row) => row['name']),
+      containsAll([
+        'semesters',
+        'courses',
+        'schedules',
+        'sync_metadata',
+        'sync_outbox',
+      ]),
+    );
+
+    final semesterId = await db.insert('semesters', {
+      'sync_id': 'fresh-semester',
+      'name': 'Autumn 2026',
+      'startDate': '2026-09-01',
+      'endDate': '2026-12-20',
+    });
+    final courseId = await db.insert('courses', {
+      'sync_id': 'fresh-course',
+      'semesterId': semesterId,
+      'code': 'CSC101',
+      'name': 'Computing',
+    });
+
+    Future<int> insertSchedule({
+      required String syncId,
+      int startTime = 540,
+      int endTime = 600,
+    }) {
+      return db.insert('schedules', {
+        'courseId': courseId,
+        'sync_id': syncId,
+        'title': 'Constraint check',
+        'dayOfWeek': 1,
+        'startTime': startTime,
+        'endTime': endTime,
+        'type': 'lecture',
+      });
+    }
+
+    await expectLater(
+      insertSchedule(syncId: 'negative-start', startTime: -1),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      insertSchedule(syncId: 'large-start', startTime: 1440),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      insertSchedule(syncId: 'zero-end', endTime: 0),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      insertSchedule(syncId: 'large-end', endTime: 1441),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      insertSchedule(syncId: 'end-before-start', startTime: 601, endTime: 600),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      insertSchedule(syncId: 'end-equals-start', startTime: 600, endTime: 600),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      db.insert('schedules', {
+        'courseId': courseId,
+        'sync_id': 'invalid-day',
+        'title': 'Invalid day',
+        'dayOfWeek': 8,
+        'startTime': 540,
+        'endTime': 600,
+        'type': 'lecture',
+      }),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(
+      db.insert('schedules', {
+        'courseId': 999,
+        'sync_id': 'invalid-course',
+        'title': 'Invalid course',
+        'dayOfWeek': 1,
+        'startTime': 540,
+        'endTime': 600,
+        'type': 'lecture',
+      }),
+      throwsA(isA<DatabaseException>()),
+    );
+
+    await helper.close();
+    await databaseFactory.deleteDatabase(databaseName);
+  });
+
+  test('upgrades v9 to v10 and preserves existing data', () async {
+    const databaseName = 'v9_to_v10_test.db';
+    await databaseFactory.deleteDatabase(databaseName);
+
+    final db = await databaseFactory.openDatabase(
+      databaseName,
+      options: OpenDatabaseOptions(
+        version: 9,
+        onCreate: (db, version) async {
+          await db.execute('''
+            CREATE TABLE semesters(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL UNIQUE,
+              startDate TEXT NOT NULL,
+              endDate TEXT NOT NULL,
+                sync_id TEXT
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE courses(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+              semesterId INTEGER,
+                code TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                sync_id TEXT,
+                FOREIGN KEY (semesterId) REFERENCES semesters(id)
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE schedules(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+              courseId INTEGER,
+              title TEXT NOT NULL,
+              description TEXT,
+              dayOfWeek INTEGER NOT NULL,
+              startTime INTEGER NOT NULL,
+              endTime INTEGER NOT NULL,
+              location TEXT,
+              type TEXT NOT NULL,
+              sync_id TEXT,
+              FOREIGN KEY (courseId) REFERENCES courses(id)
+                ON DELETE SET NULL,
+              CHECK (dayOfWeek BETWEEN 1 AND 7),
+              CHECK (startTime BETWEEN 0 AND 1439),
+              CHECK (endTime BETWEEN 1 AND 1440),
+              CHECK (endTime > startTime)
+            )
+          ''');
+          await db.execute('''
+            CREATE UNIQUE INDEX courses_sync_id_unique
+            ON courses(sync_id)
+          ''');
+          await db.execute('''
+            CREATE UNIQUE INDEX semesters_sync_id_unique
+            ON semesters(sync_id)
+          ''');
+          await db.execute('''
+            CREATE UNIQUE INDEX schedules_sync_id_unique
+            ON schedules(sync_id)
+          ''');
+          await db.execute('''
+            CREATE TABLE sync_outbox(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              entity_type TEXT NOT NULL
+                CHECK (entity_type IN ('semester', 'course', 'schedule')),
+              sync_id TEXT NOT NULL,
+              operation TEXT NOT NULL
+                CHECK (operation IN ('upsert', 'delete')),
+              payload TEXT,
+              created_at TEXT NOT NULL,
+              attempts INTEGER NOT NULL DEFAULT 0,
+              last_error TEXT
+            )
+          ''');
+        },
+      ),
+    );
+
+    final expectedColumns = <String, List<List<Object?>>>{
+      'semesters': [
+        ['id', 'INTEGER', 0, 1, null],
+        ['name', 'TEXT', 1, 0, null],
+        ['startDate', 'TEXT', 1, 0, null],
+        ['endDate', 'TEXT', 1, 0, null],
+        ['sync_id', 'TEXT', 0, 0, null],
+      ],
+      'courses': [
+        ['id', 'INTEGER', 0, 1, null],
+        ['semesterId', 'INTEGER', 0, 0, null],
+        ['code', 'TEXT', 1, 0, null],
+        ['name', 'TEXT', 1, 0, null],
+        ['sync_id', 'TEXT', 0, 0, null],
+      ],
+      'schedules': [
+        ['id', 'INTEGER', 0, 1, null],
+        ['courseId', 'INTEGER', 0, 0, null],
+        ['title', 'TEXT', 1, 0, null],
+        ['description', 'TEXT', 0, 0, null],
+        ['dayOfWeek', 'INTEGER', 1, 0, null],
+        ['startTime', 'INTEGER', 1, 0, null],
+        ['endTime', 'INTEGER', 1, 0, null],
+        ['location', 'TEXT', 0, 0, null],
+        ['type', 'TEXT', 1, 0, null],
+        ['sync_id', 'TEXT', 0, 0, null],
+      ],
+      'sync_outbox': [
+        ['id', 'INTEGER', 0, 1, null],
+        ['entity_type', 'TEXT', 1, 0, null],
+        ['sync_id', 'TEXT', 1, 0, null],
+        ['operation', 'TEXT', 1, 0, null],
+        ['payload', 'TEXT', 0, 0, null],
+        ['created_at', 'TEXT', 1, 0, null],
+        ['attempts', 'INTEGER', 1, 0, '0'],
+        ['last_error', 'TEXT', 0, 0, null],
+      ],
+    };
+    for (final entry in expectedColumns.entries) {
+      final columns = await db.rawQuery("PRAGMA table_info('${entry.key}')");
+      expect(
+        columns
+            .map(
+              (column) => [
+                column['name'],
+                column['type'],
+                column['notnull'],
+                column['pk'],
+                column['dflt_value'],
+              ],
+            )
+            .toList(),
+        entry.value,
+        reason: '${entry.key} columns match the production v9 migration schema',
+      );
+    }
+
+    final expectedUniqueColumns = <String, List<String>>{
+      'semesters': ['name', 'sync_id'],
+      'courses': ['code', 'sync_id'],
+      'schedules': ['sync_id'],
+    };
+    for (final entry in expectedUniqueColumns.entries) {
+      final indexes = await db.rawQuery("PRAGMA index_list('${entry.key}')");
+      final syncIdIndex = indexes.singleWhere(
+        (index) => index['name'] == '${entry.key}_sync_id_unique',
+      );
+      expect(syncIdIndex['unique'], 1);
+      final indexedColumn = await db.rawQuery(
+        "PRAGMA index_info('${syncIdIndex['name']}')",
+      );
+      expect(indexedColumn.single['name'], 'sync_id');
+      final uniqueColumns = <String>[];
+      for (final index in indexes.where((index) => index['unique'] == 1)) {
+        final indexName = index['name'] as String;
+        final indexInfo = await db.rawQuery("PRAGMA index_info('$indexName')");
+        if (indexInfo.length == 1) {
+          uniqueColumns.add(indexInfo.single['name'] as String);
+        }
+      }
+      expect(
+        uniqueColumns.toSet(),
+        entry.value.toSet(),
+        reason: '${entry.key} unique columns match migrations through v8',
+      );
+    }
+    final courseForeignKey = (await db.rawQuery(
+      "PRAGMA foreign_key_list('courses')",
+    )).single;
+    expect(courseForeignKey['table'], 'semesters');
+    expect(courseForeignKey['from'], 'semesterId');
+    expect(courseForeignKey['to'], 'id');
+    expect(courseForeignKey['on_delete'], 'NO ACTION');
+    final scheduleForeignKey = (await db.rawQuery(
+      "PRAGMA foreign_key_list('schedules')",
+    )).single;
+    expect(scheduleForeignKey['table'], 'courses');
+    expect(scheduleForeignKey['from'], 'courseId');
+    expect(scheduleForeignKey['to'], 'id');
+    expect(scheduleForeignKey['on_delete'], 'SET NULL');
+    final scheduleDefinition =
+        (await db.rawQuery('''
+      SELECT sql FROM sqlite_master
+      WHERE type = 'table' AND name = 'schedules'
+    ''')).single['sql']
+            as String;
+    expect(scheduleDefinition, contains('dayOfWeek BETWEEN 1 AND 7'));
+    expect(scheduleDefinition, contains('startTime BETWEEN 0 AND 1439'));
+    expect(scheduleDefinition, contains('endTime BETWEEN 1 AND 1440'));
+    expect(scheduleDefinition, contains('endTime > startTime'));
+    expect(
+      scheduleDefinition,
+      contains('id INTEGER PRIMARY KEY AUTOINCREMENT'),
+    );
+    final semesterDefinition =
+        (await db.rawQuery('''
+      SELECT sql FROM sqlite_master
+      WHERE type = 'table' AND name = 'semesters'
+    ''')).single['sql']
+            as String;
+    expect(
+      semesterDefinition,
+      contains('id INTEGER PRIMARY KEY AUTOINCREMENT'),
+    );
+    expect(semesterDefinition, contains('name TEXT NOT NULL UNIQUE'));
+    final courseDefinition =
+        (await db.rawQuery('''
+      SELECT sql FROM sqlite_master
+      WHERE type = 'table' AND name = 'courses'
+    ''')).single['sql']
+            as String;
+    expect(courseDefinition, contains('id INTEGER PRIMARY KEY AUTOINCREMENT'));
+    expect(courseDefinition, contains('code TEXT NOT NULL UNIQUE'));
+    final outboxDefinition =
+        (await db.rawQuery('''
+      SELECT sql FROM sqlite_master
+      WHERE type = 'table' AND name = 'sync_outbox'
+    ''')).single['sql']
+            as String;
+    expect(
+      outboxDefinition,
+      contains("entity_type IN ('semester', 'course', 'schedule')"),
+    );
+    expect(outboxDefinition, contains("operation IN ('upsert', 'delete')"));
+    expect(outboxDefinition, contains('id INTEGER PRIMARY KEY AUTOINCREMENT'));
+    expect(outboxDefinition, contains('attempts INTEGER NOT NULL DEFAULT 0'));
+    expect(
+      await db.rawQuery("PRAGMA table_info('sync_metadata')"),
+      isEmpty,
+      reason: 'sync_metadata is introduced only by the v10 migration',
+    );
+
+    await db.insert('semesters', {
+      'id': 7,
+      'sync_id': 'semester-v9',
+      'name': 'Autumn 2026',
+      'startDate': '2026-09-01',
+      'endDate': '2026-12-20',
+    });
+    await db.insert('courses', {
+      'id': 8,
+      'sync_id': 'course-v9',
+      'semesterId': 7,
+      'code': 'CSC101',
+      'name': 'Computing',
+    });
+    await db.insert('schedules', {
+      'id': 9,
+      'courseId': 8,
+      'sync_id': 'schedule-v9',
+      'title': 'Lecture',
+      'description': 'Introduction',
+      'dayOfWeek': 1,
+      'startTime': 540,
+      'endTime': 600,
+      'location': 'Room 1',
+      'type': 'lecture',
+    });
+    await db.insert('sync_outbox', {
+      'entity_type': 'course',
+      'sync_id': 'course-v9',
+      'operation': 'upsert',
+      'payload': '{"code":"CSC101"}',
+      'created_at': '2026-01-01T00:00:00.000Z',
+    });
+    await db.close();
+
+    final helper = DatabaseHelper(databaseName: databaseName);
+    final migratedDb = await helper.database;
+    expect(await migratedDb.getVersion(), 10);
+    expect(
+      (await migratedDb.query('semesters')).single['sync_id'],
+      'semester-v9',
+    );
+    expect((await migratedDb.query('courses')).single['semesterId'], 7);
+    expect((await migratedDb.query('schedules')).single['courseId'], 8);
+    expect(
+      (await migratedDb.query('schedules')).single['sync_id'],
+      'schedule-v9',
+    );
+    final outbox = (await migratedDb.query('sync_outbox')).single;
+    expect(outbox['sync_id'], 'course-v9');
+    expect(outbox['payload'], '{"code":"CSC101"}');
+
+    await migratedDb.insert('sync_metadata', {
+      'key': 'migration-check',
+      'value': 'done',
+    });
+    expect(await migratedDb.query('sync_metadata'), hasLength(1));
+
+    await helper.close();
+    await databaseFactory.deleteDatabase(databaseName);
   });
 
   test('migrates v3 database to v4 and preserves courses', () async {
@@ -170,8 +565,8 @@ void main() {
     //
     // Semester 999 does not exist, so this should fail.
     // ------------------------------------------------------------
-    expect(
-      () => migratedDb.insert('courses', {
+    await expectLater(
+      migratedDb.insert('courses', {
         'semesterId': 999,
         'code': 'CSC999',
         'name': 'Invalid Course',
