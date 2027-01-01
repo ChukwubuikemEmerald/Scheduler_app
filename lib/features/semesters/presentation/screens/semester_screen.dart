@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:student_app_project/core/extentions/app_drawer.dart';
 import 'package:student_app_project/core/extentions/snack_bar_messages.dart';
 
 import 'package:student_app_project/features/semesters/presentation/providers/semester_provider.dart';
-import 'package:student_app_project/features/semesters/presentation/screens/add_semester_screen.dart';
-import 'package:student_app_project/features/semesters/presentation/screens/edit_semester_screen.dart';
 
 class SemesterScreen extends ConsumerWidget {
   const SemesterScreen({super.key});
@@ -24,10 +23,7 @@ class SemesterScreen extends ConsumerWidget {
 
       floatingActionButton: FloatingActionButton(
         onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const AddSemesterScreen()),
-          );
+          context.push('/add-semester');
         },
         child: const Icon(Icons.add),
       ),
@@ -73,13 +69,7 @@ class SemesterScreen extends ConsumerWidget {
                   children: [
                     IconButton(
                       onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                EditSemesterScreen(semester: semester),
-                          ),
-                        );
+                        context.push('/edit-semester', extra: semester);
                       },
                       icon: const Icon(Icons.edit),
                     ),

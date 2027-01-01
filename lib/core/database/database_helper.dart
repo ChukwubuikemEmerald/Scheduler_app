@@ -20,7 +20,7 @@ class DatabaseHelper {
 
     return openDatabase(
       path,
-      version: 10,
+      version: 12,
 
       // Enable foreign-key enforcement.
       onConfigure: (db) async {
@@ -81,6 +81,8 @@ CREATE TABLE schedules (
 ''');
 
         await _createSyncOutbox(db);
+        await _createTaskTables(db);
+        await _createPendingNotificationCancellationsTable(db);
       },
 
       // Existing database upgrades.
@@ -378,8 +380,87 @@ CREATE TABLE schedules (
     )
   ''');
         }
+
+        // VERSION 11 MIGRATION
+        // Introduce local tasks and their reminder occurrences.
+        if (oldVersion < 11) {
+          await _createTaskTables(db);
+        }
+
+        // VERSION 12 MIGRATION
+        // Persist failed notification cancellations across cascading task deletes.
+        if (oldVersion < 12) {
+          await _createPendingNotificationCancellationsTable(db);
+        }
       },
     );
+  }
+
+  Future<void> _createTaskTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        description TEXT,
+        dueAt TEXT,
+        priority TEXT NOT NULL DEFAULT 'medium'
+          CHECK (priority IN ('low', 'medium', 'high')),
+        isCompleted INTEGER NOT NULL DEFAULT 0
+          CHECK (isCompleted IN (0, 1)),
+        completedAt TEXT,
+        courseId INTEGER,
+        reminderMode TEXT NOT NULL DEFAULT 'automatic'
+          CHECK (reminderMode IN ('automatic', 'manual', 'none')),
+        manualReminderOffset INTEGER,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        FOREIGN KEY (courseId) REFERENCES courses(id)
+          ON DELETE SET NULL,
+        CHECK (isCompleted = 1 OR completedAt IS NULL),
+        CHECK (
+          (reminderMode = 'manual'
+            AND manualReminderOffset IS NOT NULL
+            AND manualReminderOffset IN (15, 30, 60, 180, 1440))
+          OR
+          (reminderMode IN ('automatic', 'none')
+            AND manualReminderOffset IS NULL)
+        )
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX tasks_course_id_index ON tasks(courseId)
+    ''');
+    await db.execute('''
+      CREATE INDEX tasks_due_at_index ON tasks(dueAt)
+    ''');
+    await db.execute('''
+      CREATE TABLE task_reminder_occurrences (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        taskId INTEGER NOT NULL,
+        reminderKey TEXT NOT NULL CHECK (length(trim(reminderKey)) > 0),
+        scheduledAt TEXT NOT NULL,
+        notificationId INTEGER NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending', 'scheduled', 'fired', 'expired', 'cancelled')),
+        FOREIGN KEY (taskId) REFERENCES tasks(id) ON DELETE CASCADE,
+        UNIQUE (taskId, reminderKey)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX task_reminder_reconciliation_index
+      ON task_reminder_occurrences(status, scheduledAt)
+    ''');
+  }
+
+  Future<void> _createPendingNotificationCancellationsTable(
+    DatabaseExecutor db,
+  ) async {
+    await db.execute('''
+      CREATE TABLE pending_notification_cancellations (
+        notificationId INTEGER PRIMARY KEY,
+        createdAt TEXT NOT NULL
+      )
+    ''');
   }
 
   Future<void> _createSyncOutbox(DatabaseExecutor db) async {

@@ -65,7 +65,7 @@ void main() {
     final helper = DatabaseHelper(databaseName: databaseName);
     final db = await helper.database;
 
-    expect(await db.getVersion(), 10);
+    expect(await db.getVersion(), 12);
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     );
@@ -77,6 +77,9 @@ void main() {
         'schedules',
         'sync_metadata',
         'sync_outbox',
+        'tasks',
+        'task_reminder_occurrences',
+        'pending_notification_cancellations',
       ]),
     );
 
@@ -162,8 +165,8 @@ void main() {
     await databaseFactory.deleteDatabase(databaseName);
   });
 
-  test('upgrades v9 to v10 and preserves existing data', () async {
-    const databaseName = 'v9_to_v10_test.db';
+  test('upgrades v9 to v12 and preserves existing data', () async {
+    const databaseName = 'v9_to_v12_test.db';
     await databaseFactory.deleteDatabase(databaseName);
 
     final db = await databaseFactory.openDatabase(
@@ -429,7 +432,7 @@ void main() {
 
     final helper = DatabaseHelper(databaseName: databaseName);
     final migratedDb = await helper.database;
-    expect(await migratedDb.getVersion(), 10);
+    expect(await migratedDb.getVersion(), 12);
     expect(
       (await migratedDb.query('semesters')).single['sync_id'],
       'semester-v9',
@@ -751,7 +754,7 @@ Future<List<Map<String, Object?>>> _migrateV5Schedule(
     expect(schedule['endTime'], greaterThan(schedule['startTime'] as int));
   }
 
-  expect(migratedDb.getVersion(), completion(10));
+  expect(migratedDb.getVersion(), completion(12));
   await helper.close();
   await databaseFactory.deleteDatabase(databaseName);
   return schedules;

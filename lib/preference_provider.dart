@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:student_app_project/preferences_repository.dart';
 
@@ -25,8 +26,8 @@ class DarkModeNotifier extends AsyncNotifier<bool> {
       state = AsyncData(newDarkMode);
       return newDarkMode;
     } catch (error, stackTrace) {
-      print('The Error: $error');
-      print('The Stack Trace: $stackTrace');
+      debugPrint('The Error: $error');
+      debugPrint('The Stack Trace: $stackTrace');
 
       state = AsyncData(currentDarkMode);
       rethrow;

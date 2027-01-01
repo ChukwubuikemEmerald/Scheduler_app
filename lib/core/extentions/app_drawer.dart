@@ -1,15 +1,12 @@
 import 'package:flutter/material.dart';
-
-import 'package:student_app_project/features/courses/presentation/screens/course_screen.dart';
-import 'package:student_app_project/features/semesters/presentation/screens/semester_screen.dart';
+import 'package:go_router/go_router.dart';
 
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
 
-  void _navigate(BuildContext context, Widget screen) {
+  void _navigateTo(BuildContext context, String location) {
     Navigator.pop(context);
-
-    Navigator.push(context, MaterialPageRoute(builder: (context) => screen));
+    context.go(location);
   }
 
   @override
@@ -47,7 +44,7 @@ class AppDrawer extends StatelessWidget {
               leading: const Icon(Icons.menu_book_outlined),
               title: const Text('Courses'),
               onTap: () {
-                _navigate(context, const CourseScreen());
+                _navigateTo(context, '/courses');
               },
             ),
 
@@ -55,7 +52,7 @@ class AppDrawer extends StatelessWidget {
               leading: const Icon(Icons.calendar_month_outlined),
               title: const Text('Semesters'),
               onTap: () {
-                _navigate(context, const SemesterScreen());
+                _navigateTo(context, '/semester');
               },
             ),
 
@@ -94,8 +91,9 @@ class AppDrawer extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.settings_outlined),
               title: const Text('Settings'),
-              enabled: false,
-              onTap: null,
+              onTap: () {
+                _navigateTo(context, '/settings');
+              },
             ),
           ],
         ),

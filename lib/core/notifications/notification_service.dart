@@ -32,6 +32,8 @@ class NotificationService {
   final TargetPlatform? _targetPlatformOverride;
 
   bool _initialized = false;
+  String? _localTimezoneIdentifier;
+  Future<bool>? _initializationFuture;
 
   NotificationService({
     FlutterLocalNotificationsPlugin? plugin,
@@ -47,6 +49,8 @@ class NotificationService {
 
   bool get isInitialized => _initialized;
 
+  String? get localTimezoneIdentifier => _localTimezoneIdentifier;
+
   TargetPlatform get _targetPlatform =>
       _targetPlatformOverride ?? defaultTargetPlatform;
 
@@ -54,11 +58,30 @@ class NotificationService {
   /// timezone, and initializes the local notifications plugin for Android and
   /// iOS.
   ///
+  /// Concurrent calls share the same in-flight initialization attempt. Failed
+  /// attempts leave the service uninitialized so callers can retry later.
+  ///
   /// iOS permissions are intentionally not requested during initialization so
   /// callers control when the system prompt appears via [requestPermissions].
-  Future<bool> initialize() async {
-    if (_initialized) return true;
+  Future<bool> initialize() {
+    if (_initialized) return Future<bool>.value(true);
+    final inFlight = _initializationFuture;
+    if (inFlight != null) return inFlight;
 
+    final future = _runInitialize();
+    _initializationFuture = future;
+    return future;
+  }
+
+  Future<bool> _runInitialize() async {
+    try {
+      return await _performInitialize();
+    } finally {
+      _initializationFuture = null;
+    }
+  }
+
+  Future<bool> _performInitialize() async {
     _initializeTimeZones();
     final timeZoneIdentifier = await _getLocalTimezoneIdentifier();
     final location = tz.getLocation(timeZoneIdentifier);
@@ -75,7 +98,31 @@ class NotificationService {
 
     final initialized = await _plugin.initialize(settings: settings) ?? false;
     _initialized = initialized;
+    if (initialized) {
+      _localTimezoneIdentifier = timeZoneIdentifier;
+    }
     return initialized;
+  }
+
+  /// Refreshes [tz.local] from the device timezone after initialization.
+  ///
+  /// Returns `true` if the timezone identifier changed from the previously
+  /// loaded timezone.
+  Future<bool> refreshLocalTimezone() async {
+    _ensureInitialized();
+    final timeZoneIdentifier = await _getLocalTimezoneIdentifier();
+    final location = tz.getLocation(timeZoneIdentifier);
+    tz.setLocalLocation(location);
+    final changed = _localTimezoneIdentifier != timeZoneIdentifier;
+    _localTimezoneIdentifier = timeZoneIdentifier;
+    return changed;
+  }
+
+  /// Returns the IDs of notification requests currently pending with the OS.
+  Future<Set<int>> getPendingNotificationIds() async {
+    _ensureInitialized();
+    final pendingRequests = await _plugin.pendingNotificationRequests();
+    return pendingRequests.map((request) => request.id).toSet();
   }
 
   /// Requests OS notification permission for the current mobile platform.

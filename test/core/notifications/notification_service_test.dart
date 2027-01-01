@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -541,6 +543,93 @@ void main() {
       await service.initialize();
 
       await expectLater(service.cancelNotification(5), throwsStateError);
+    });
+  });
+
+  group('Stage 4C additions', () {
+    test('deduplicates concurrent initialize calls and allows retry after failure', () async {
+      final initCompleter = Completer<bool>();
+      var initCalls = 0;
+      when(
+        () => plugin.initialize(settings: any(named: 'settings')),
+      ).thenAnswer((_) {
+        initCalls++;
+        return initCompleter.future;
+      });
+      final service = createService();
+
+      final first = service.initialize();
+      final second = service.initialize();
+      initCompleter.complete(true);
+
+      expect(await Future.wait([first, second]), [true, true]);
+      expect(initCalls, 1);
+      expect(timeZoneInitCount, 1);
+      expect(service.localTimezoneIdentifier, 'America/New_York');
+
+      // Failed concurrent attempt clears in-flight state so a retry can succeed.
+      final failingCompleter = Completer<bool>();
+      var retryCalls = 0;
+      when(
+        () => plugin.initialize(settings: any(named: 'settings')),
+      ).thenAnswer((_) {
+        retryCalls++;
+        return retryCalls == 1 ? failingCompleter.future : Future.value(true);
+      });
+      final retryService = createService();
+      final f1 = retryService.initialize();
+      final f2 = retryService.initialize();
+      failingCompleter.complete(false);
+      expect(await Future.wait([f1, f2]), [false, false]);
+      expect(retryService.isInitialized, isFalse);
+
+      expect(await retryService.initialize(), isTrue);
+      expect(retryService.isInitialized, isTrue);
+      expect(retryCalls, 2);
+    });
+
+    test('getPendingNotificationIds requires init and returns OS pending IDs', () async {
+      final service = createService();
+      await expectLater(
+        service.getPendingNotificationIds(),
+        throwsStateError,
+      );
+
+      when(() => plugin.pendingNotificationRequests()).thenAnswer(
+        (_) async => const [
+          PendingNotificationRequest(1000016, 'Task A', 'Body', null),
+          PendingNotificationRequest(1000032, 'Task B', 'Body', null),
+        ],
+      );
+      await service.initialize();
+
+      expect(await service.getPendingNotificationIds(), {1000016, 1000032});
+    });
+
+    test('refreshLocalTimezone updates tz.local and reports whether it changed', () async {
+      final service = createService();
+      await expectLater(service.refreshLocalTimezone(), throwsStateError);
+
+      await service.initialize();
+      expect(service.localTimezoneIdentifier, 'America/New_York');
+      expect(tz.local.name, 'America/New_York');
+
+      expect(await service.refreshLocalTimezone(), isFalse);
+      expect(tz.local.name, 'America/New_York');
+
+      localTimeZoneId = 'Europe/London';
+      expect(await service.refreshLocalTimezone(), isTrue);
+      expect(service.localTimezoneIdentifier, 'Europe/London');
+      expect(tz.local.name, 'Europe/London');
+
+      // Invalid timezone leaves previous location unchanged.
+      localTimeZoneId = 'Invalid/Zone';
+      await expectLater(
+        service.refreshLocalTimezone(),
+        throwsA(isA<tz.LocationNotFoundException>()),
+      );
+      expect(service.localTimezoneIdentifier, 'Europe/London');
+      expect(tz.local.name, 'Europe/London');
     });
   });
 }

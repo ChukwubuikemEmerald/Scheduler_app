@@ -6,11 +6,11 @@ import 'package:student_app_project/features/courses/data/model/course.dart';
 class CourseApiDataSource {
   CourseApiDataSource();
 
-  final URL = 'http://10.223.21.123:8000/api/courses';
+  final String _baseUrl = 'http://10.223.21.123:8000/api/courses';
 
   //get courses
   Future<List<Course>> getCourses() async {
-    final url = Uri.parse(URL);
+    final url = Uri.parse(_baseUrl);
 
     final response = await http.get(url);
 
@@ -25,7 +25,7 @@ class CourseApiDataSource {
 
   //get course
   Future<Course> getCourse(int id) async {
-    final url = Uri.parse('$URL/$id');
+    final url = Uri.parse('$_baseUrl/$id');
 
     final response = await http.get(url);
 
@@ -38,7 +38,7 @@ class CourseApiDataSource {
 
   //Create course
   Future<int> insertCourse(Course course) async {
-    final url = Uri.parse(URL);
+    final url = Uri.parse(_baseUrl);
 
     final response = await http.post(
       url,
@@ -55,7 +55,7 @@ class CourseApiDataSource {
 
   //update course
   Future<void> updateCourse(Course course) async {
-    final url = Uri.parse('$URL/$course.id');
+    final url = Uri.parse('$_baseUrl/${course.id}');
 
     final response = await http.put(
       url,
@@ -70,7 +70,7 @@ class CourseApiDataSource {
   }
 
   Future<void> deleteCourse(int id) async {
-    final url = Uri.parse('$URL/$id');
+    final url = Uri.parse('$_baseUrl/$id');
 
     final response = await http.delete(
       url,
