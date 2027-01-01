@@ -9,7 +9,10 @@ import 'package:student_app_project/features/semesters/data/models/semester.dart
 import 'package:student_app_project/features/semesters/presentation/screens/add_semester_screen.dart';
 import 'package:student_app_project/features/semesters/presentation/screens/edit_semester_screen.dart';
 import 'package:student_app_project/features/semesters/presentation/screens/semester_screen.dart';
+import 'package:student_app_project/features/tasks/data/models/task.dart';
 import 'package:student_app_project/features/tasks/presentation/screens/debug_notification_harness_screen.dart';
+import 'package:student_app_project/features/tasks/presentation/screens/task_form_screen.dart';
+import 'package:student_app_project/features/tasks/presentation/screens/tasks_screen.dart';
 
 final GoRouter appRouter = GoRouter(
   initialLocation: '/courses',
@@ -17,6 +20,24 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/courses',
       builder: (context, state) => const CourseScreen(),
+    ),
+
+    GoRoute(
+      path: '/tasks',
+      builder: (context, state) => const TasksScreen(),
+    ),
+
+    GoRoute(
+      path: '/add-task',
+      builder: (context, state) => const TaskFormScreen(),
+    ),
+
+    GoRoute(
+      path: '/edit-task',
+      builder: (context, state) {
+        final task = state.extra as Task;
+        return TaskFormScreen(task: task);
+      },
     ),
 
     GoRoute(

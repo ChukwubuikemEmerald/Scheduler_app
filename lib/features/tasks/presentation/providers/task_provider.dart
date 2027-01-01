@@ -4,6 +4,7 @@ import 'package:student_app_project/features/courses/presentation/providers/cour
 import 'package:student_app_project/features/tasks/data/data_sources/task_data_source.dart';
 import 'package:student_app_project/features/tasks/data/models/task.dart';
 import 'package:student_app_project/features/tasks/data/repositories/task_repository_impl.dart';
+import 'package:student_app_project/features/tasks/domain/task_query.dart';
 import 'package:student_app_project/features/tasks/domain/task_reminder_scheduler.dart';
 import 'package:student_app_project/features/tasks/domain/task_reminder_startup_coordinator.dart';
 import 'package:student_app_project/features/tasks/domain/task_repository.dart';
@@ -61,6 +62,8 @@ final taskServiceProvider = FutureProvider<TaskService>((ref) async {
     reminderScheduler: reminderScheduler,
   );
 });
+
+final taskQueryProvider = Provider<TaskQuery>((ref) => TaskQuery());
 
 final taskProvider = AsyncNotifierProvider<TaskNotifier, List<Task>>(
   TaskNotifier.new,

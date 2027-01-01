@@ -68,8 +68,9 @@ class AppDrawer extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.check_circle_outline),
               title: const Text('Tasks'),
-              enabled: false,
-              onTap: null,
+              onTap: () {
+                _navigateTo(context, '/tasks');
+              },
             ),
 
             ListTile(
